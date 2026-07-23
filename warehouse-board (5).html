@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warehouse Status Board</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Roboto+Mono:wght@400;500;700&display=swap');
+
+  :root{
+    --bg:#14161A;
+    --panel:#1E2127;
+    --panel-2:#24272E;
+    --hazard:#F5B700;
+    --ready:#3FA34D;
+    --progress:#F2994A;
+    --queued:#5B6472;
+    --hold:#D9483D;
+    --complete:#3E7BD9;
+    --install-ready:#8B5CF6;
+    --text:#EDEFF2;
+    --muted:#8A93A3;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:'Roboto Mono', monospace;
+    min-height:100vh;
+  }
+  .hazard-strip{
+    height:10px;
+    background:repeating-linear-gradient(135deg, var(--hazard) 0 20px, #14161A 20px 40px);
+  }
+  header{
+    padding:20px 32px 16px;
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  h1{
+    font-family:'Oswald', sans-serif;
+    font-weight:700;
+    letter-spacing:2px;
+    font-size:clamp(22px, 3.2vw, 40px);
+    margin:0;
+    text-transform:uppercase;
+  }
+  #clock{
+    font-family:'Roboto Mono', monospace;
+    font-size:clamp(14px, 1.6vw, 20px);
+    color:var(--muted);
+    letter-spacing:1px;
+  }
+  main{ padding: 0 32px 40px; }
+
+  .board{
+    display:grid;
+    gap:14px;
+  }
+  .row{
+    background:var(--panel);
+    border-radius:6px;
+    border-left:8px solid var(--queued);
+    display:grid;
+    grid-template-columns: 90px 2fr 1.2fr 1.5fr 1fr;
+    align-items:center;
+    padding: 18px 24px;
+    gap: 16px;
+  }
+  .row.status-ready{ border-left-color: var(--ready); }
+  .row.status-progress{ border-left-color: var(--progress); }
+  .row.status-queued{ border-left-color: var(--queued); }
+  .row.status-hold{ border-left-color: var(--hold); }
+  .row.status-complete{ border-left-color: var(--complete); }
+  .row.status-install_ready{ border-left-color: var(--install-ready); }
+  .row.no-photo{ grid-template-columns: 2fr 1.2fr 1.5fr 1fr; }
+
+  .thumb{
+    width:70px;
+    height:70px;
+    border-radius:4px;
+    object-fit:cover;
+    cursor:pointer;
+    display:block;
+    border:1px solid #33373F;
+  }
+
+  .job{
+    font-family:'Oswald', sans-serif;
+    font-weight:600;
+    font-size:clamp(18px, 2.4vw, 30px);
+    letter-spacing:1px;
+    text-transform:uppercase;
+    overflow-wrap:anywhere;
+  }
+  .note-tag{
+    display:inline-block;
+    margin-top:6px;
+    padding:4px 10px;
+    border-radius:4px;
+    background:var(--panel-2);
+    border:1px solid #33373F;
+    color:var(--muted);
+    font-size:12px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+    font-weight:500;
+  }
+  .status-pill{
+    display:inline-block;
+    padding:8px 16px;
+    border-radius:4px;
+    font-weight:700;
+    font-size:clamp(13px, 1.6vw, 18px);
+    letter-spacing:1.5px;
+    text-transform:uppercase;
+    text-align:center;
+    background:var(--queued);
+    color:#0E1013;
+  }
+  .status-ready .status-pill{ background:var(--ready); color:#08170A; }
+  .status-progress .status-pill{ background:var(--progress); color:#2E1600; }
+  .status-hold .status-pill{ background:var(--hold); color:#2A0906; }
+  .status-complete .status-pill{ background:var(--complete); color:#081A33; }
+  .status-install_ready .status-pill{ background:var(--install-ready); color:#1C0F33; }
+
+  .location{
+    font-size:clamp(15px, 1.9vw, 22px);
+    color:var(--text);
+  }
+  .location .lbl{
+    color:var(--muted);
+    font-size:12px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+    display:block;
+    margin-bottom:2px;
+  }
+  .updated{
+    font-size:12px;
+    color:var(--muted);
+    text-align:right;
+    letter-spacing:0.5px;
+  }
+
+  .empty{
+    text-align:center;
+    padding:80px 20px;
+    color:var(--muted);
+    font-family:'Oswald', sans-serif;
+    font-size:20px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+  }
+
+  /* flip animation for changed rows */
+  @keyframes flipin{
+    0%{ transform: rotateX(90deg); opacity:0; }
+    100%{ transform: rotateX(0deg); opacity:1; }
+  }
+  .flip{ animation: flipin 0.4s ease-out; transform-origin: center top; }
+
+  .fab{
+    position:fixed;
+    bottom:24px;
+    right:24px;
+    background:var(--hazard);
+    color:#14161A;
+    border:none;
+    font-family:'Oswald', sans-serif;
+    font-weight:600;
+    letter-spacing:1px;
+    text-transform:uppercase;
+    padding:14px 22px;
+    border-radius:30px;
+    cursor:pointer;
+    font-size:14px;
+  }
+
+  /* update view */
+  .update-wrap{ max-width:640px; margin:0 auto; padding: 12px 20px 60px; }
+  .field{ margin-bottom:18px; }
+  .field label{
+    display:block;
+    font-size:12px;
+    color:var(--muted);
+    text-transform:uppercase;
+    letter-spacing:1px;
+    margin-bottom:6px;
+  }
+  .field input, .field select{
+    width:100%;
+    background:var(--panel-2);
+    border:1px solid #33373F;
+    color:var(--text);
+    padding:12px 14px;
+    border-radius:6px;
+    font-family:'Roboto Mono', monospace;
+    font-size:15px;
+  }
+  .btn-row{ display:flex; gap:10px; margin-top:10px; }
+  .btn{
+    flex:1;
+    padding:14px;
+    border-radius:6px;
+    border:none;
+    font-family:'Oswald', sans-serif;
+    font-weight:600;
+    letter-spacing:1px;
+    text-transform:uppercase;
+    cursor:pointer;
+    font-size:14px;
+  }
+  .btn-primary{ background:var(--hazard); color:#14161A; }
+  .btn-secondary{ background:var(--panel-2); color:var(--text); border:1px solid #33373F; }
+
+  .list-item{
+    background:var(--panel);
+    border-radius:6px;
+    padding:14px 16px;
+    margin-bottom:10px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+  }
+  .list-item .info{ font-size:14px; }
+  .list-item .info .j{ font-weight:700; }
+  .list-item .info .s{ color:var(--muted); font-size:12px; text-transform:uppercase; }
+  .list-item button{
+    background:none;
+    border:1px solid #4A2020;
+    color:#E58C86;
+    padding:8px 12px;
+    border-radius:4px;
+    cursor:pointer;
+    font-family:'Roboto Mono', monospace;
+    font-size:12px;
+  }
+  .top-nav{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:16px 20px 4px;
+    max-width:640px;
+    margin:0 auto;
+  }
+  .top-nav a{ color:var(--muted); text-decoration:none; font-size:13px; letter-spacing:1px; text-transform:uppercase; }
+  .hidden{ display:none; }
+  .loading, .error-msg{ text-align:center; padding:40px; color:var(--muted); }
+
+  .photo-field{ display:flex; align-items:center; gap:14px; }
+  .photo-preview{
+    width:70px;
+    height:70px;
+    border-radius:6px;
+    object-fit:cover;
+    border:1px solid #33373F;
+    display:none;
+  }
+  .photo-btn{
+    background:var(--panel-2);
+    border:1px solid #33373F;
+    color:var(--text);
+    padding:12px 14px;
+    border-radius:6px;
+    cursor:pointer;
+    font-family:'Roboto Mono', monospace;
+    font-size:13px;
+  }
+  .photo-remove{
+    background:none;
+    border:none;
+    color:#E58C86;
+    font-size:12px;
+    cursor:pointer;
+    text-decoration:underline;
+  }
+
+  .lightbox{
+    position:fixed;
+    inset:0;
+    background:rgba(10,11,13,0.9);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    z-index:1000;
+    padding:24px;
+  }
+  .lightbox img{
+    max-width:100%;
+    max-height:100%;
+    border-radius:8px;
+  }
+</style>
+</head>
+<body>
+
+<div id="board-view">
+  <div class="hazard-strip"></div>
+  <header>
+    <h1>Warehouse Status Board</h1>
+    <div id="clock"></div>
+  </header>
+  <main>
+    <div id="board" class="board">
+      <div class="loading">Loading board&hellip;</div>
+    </div>
+  </main>
+  <button class="fab" onclick="showUpdate()">Update board</button>
+</div>
+
+<div id="update-view" class="hidden">
+  <div class="hazard-strip"></div>
+  <div class="top-nav">
+    <span style="font-family:'Oswald',sans-serif; font-weight:600; letter-spacing:1px; text-transform:uppercase;">Update board</span>
+    <a href="#" onclick="showBoard(); return false;">Back to board</a>
+  </div>
+  <div class="update-wrap">
+    <div class="field">
+      <label>Job / order</label>
+      <input type="text" id="in-job" placeholder="e.g. Order #4821 — Storefront vinyl">
+    </div>
+    <div class="field">
+      <label>Note (e.g. VINYL, 3D LETTER, CNC HEADER)</label>
+      <input type="text" id="in-note" placeholder="Quick note for the crew" maxlength="40">
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <select id="in-status">
+        <option value="queued">Queued</option>
+        <option value="progress">In progress</option>
+        <option value="ready">Ready</option>
+        <option value="install_ready">Install ready</option>
+        <option value="complete">Complete</option>
+        <option value="hold">On hold</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Location</label>
+      <input type="text" id="in-location" placeholder="e.g. Bay 4, Shelf B2">
+    </div>
+    <div class="field">
+      <label>Photo of location (optional)</label>
+      <div class="photo-field">
+        <img id="photo-preview" class="photo-preview" alt="">
+        <label class="photo-btn" for="in-photo">Take / choose photo</label>
+        <input type="file" id="in-photo" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelect(event)">
+        <button type="button" class="photo-remove hidden" id="photo-remove-btn" onclick="clearPhoto()">Remove</button>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="addItem()">Add to board</button>
+    </div>
+
+    <div style="margin-top:32px;">
+      <div style="font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:10px;">Current items — tap to edit or remove</div>
+      <div id="item-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====== SHARED STORAGE CONFIG ======
+// 1. Go to https://jsonbin.io and create a free account
+// 2. Create a new bin (content can just be: [])
+// 3. Copy your "X-Master-Key" (or "X-Access-Key") from your account into JSONBIN_API_KEY below
+// 4. Copy the Bin ID from the bin's URL into JSONBIN_BIN_ID below
+// Every device that opens this same HTML file with these same two values will see the same live board.
+const JSONBIN_API_KEY = '$2a$10$Zcqr7hkVo98AgviRGl565On1ndFv9Czv9XUY5n6U30EvA0.kbUeD6';
+const JSONBIN_BIN_ID  = '6a615b88da38895dfe81d38e';
+const JSONBIN_URL = `https://api.jsonbin.io/v3/b/${JSONBIN_BIN_ID}`;
+// ====================================
+
+let items = [];
+let prevSnapshot = {};
+let editingId = null;
+
+const STATUS_LABEL = { queued:'Queued', progress:'In progress', ready:'Ready', install_ready:'Install ready', complete:'Complete', hold:'On hold' };
+let currentPhoto = null;
+
+function fmtTime(ts){
+  const d = new Date(ts);
+  return d.toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+
+function tickClock(){
+  const el = document.getElementById('clock');
+  if(el) el.textContent = new Date().toLocaleString([], { weekday:'short', hour:'2-digit', minute:'2-digit' });
+}
+tickClock();
+setInterval(tickClock, 1000 * 15);
+
+function storageConfigured(){
+  return JSONBIN_API_KEY !== 'PASTE_YOUR_API_KEY_HERE' && JSONBIN_BIN_ID !== 'PASTE_YOUR_BIN_ID_HERE';
+}
+
+async function loadItems(){
+  if(!storageConfigured()){
+    // Not set up yet — fall back to storage on this device only, so the app still works.
+    try{ items = JSON.parse(localStorage.getItem('warehouse-board-items') || '[]'); }
+    catch(e){ items = []; }
+    renderBoard();
+    renderList();
+    return;
+  }
+  try{
+    const res = await fetch(`${JSONBIN_URL}/latest`, {
+      headers: { 'X-Master-Key': JSONBIN_API_KEY }
+    });
+    const data = await res.json();
+    items = Array.isArray(data.record?.items) ? data.record.items : [];
+  }catch(e){
+    console.error('Load error', e);
+  }
+  renderBoard();
+  renderList();
+}
+
+async function saveItems(){
+  if(!storageConfigured()){
+    localStorage.setItem('warehouse-board-items', JSON.stringify(items));
+    return;
+  }
+  try{
+    await fetch(JSONBIN_URL, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Master-Key': JSONBIN_API_KEY
+      },
+      body: JSON.stringify({ items })
+    });
+  }catch(e){
+    console.error('Save error', e);
+  }
+}
+
+function renderBoard(){
+  const board = document.getElementById('board');
+  if(!items.length){
+    board.innerHTML = '<div class="empty">Board is clear — nothing in progress right now.</div>';
+    prevSnapshot = {};
+    return;
+  }
+  const order = { hold:0, progress:1, queued:2, ready:3, install_ready:4, complete:5 };
+  const sorted = [...items].sort((a,b) => (order[a.status]??9) - (order[b.status]??9));
+
+  board.innerHTML = sorted.map(it => {
+    const changed = prevSnapshot[it.id] && prevSnapshot[it.id] !== (it.status + it.location + it.note + !!it.photo);
+    const photoCell = it.photo
+      ? `<img class="thumb" src="${it.photo}" alt="Location photo for ${escapeHtml(it.job)}" onclick="openLightbox('${it.id}')">`
+      : '';
+    const noteTag = it.note ? `<div><span class="note-tag">${escapeHtml(it.note)}</span></div>` : '';
+    return `
+    <div class="row status-${it.status} ${it.photo ? '' : 'no-photo'} ${changed ? 'flip' : ''}">
+      ${photoCell}
+      <div>
+        <div class="job">${escapeHtml(it.job)}</div>
+        ${noteTag}
+      </div>
+      <div><span class="status-pill">${STATUS_LABEL[it.status] || it.status}</span></div>
+      <div class="location"><span class="lbl">Location</span>${escapeHtml(it.location || '—')}</div>
+      <div class="updated">${fmtTime(it.updatedAt)}</div>
+    </div>`;
+  }).join('');
+
+  const snap = {};
+  items.forEach(it => snap[it.id] = it.status + it.location + it.note + !!it.photo);
+  prevSnapshot = snap;
+}
+
+function renderList(){
+  const list = document.getElementById('item-list');
+  if(!items.length){
+    list.innerHTML = '<div style="color:var(--muted); font-size:13px;">No items yet.</div>';
+    return;
+  }
+  const sorted = [...items].sort((a,b) => b.updatedAt - a.updatedAt);
+  list.innerHTML = sorted.map(it => `
+    <div class="list-item">
+      <div style="display:flex; align-items:center; gap:12px;">
+        ${it.photo ? `<img src="${it.photo}" alt="" style="width:44px;height:44px;border-radius:4px;object-fit:cover;">` : ''}
+        <div class="info">
+          <div class="j">${escapeHtml(it.job)}</div>
+          <div class="s">${STATUS_LABEL[it.status]} &middot; ${escapeHtml(it.location || 'no location')}${it.note ? ' &middot; ' + escapeHtml(it.note) : ''}</div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button onclick="editItem('${it.id}')">Edit</button>
+        <button onclick="removeItem('${it.id}')">Remove</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function escapeHtml(str){
+  const d = document.createElement('div');
+  d.textContent = str || '';
+  return d.innerHTML;
+}
+
+function handlePhotoSelect(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 900;
+      let w = img.width, h = img.height;
+      if(w > h && w > maxDim){ h = Math.round(h * maxDim / w); w = maxDim; }
+      else if(h > maxDim){ w = Math.round(w * maxDim / h); h = maxDim; }
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      currentPhoto = canvas.toDataURL('image/jpeg', 0.6);
+      const preview = document.getElementById('photo-preview');
+      preview.src = currentPhoto;
+      preview.style.display = 'block';
+      document.getElementById('photo-remove-btn').classList.remove('hidden');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearPhoto(){
+  currentPhoto = null;
+  document.getElementById('in-photo').value = '';
+  document.getElementById('photo-preview').style.display = 'none';
+  document.getElementById('photo-remove-btn').classList.add('hidden');
+}
+
+function openLightbox(id){
+  const it = items.find(i => i.id === id);
+  if(!it || !it.photo) return;
+  const box = document.createElement('div');
+  box.className = 'lightbox';
+  box.onclick = () => box.remove();
+  box.innerHTML = `<img src="${it.photo}" alt="Location photo for ${escapeHtml(it.job)}">`;
+  document.body.appendChild(box);
+}
+
+async function addItem(){
+  const job = document.getElementById('in-job').value.trim();
+  const note = document.getElementById('in-note').value.trim();
+  const status = document.getElementById('in-status').value;
+  const location = document.getElementById('in-location').value.trim();
+  if(!job){ document.getElementById('in-job').focus(); return; }
+
+  if(editingId){
+    const idx = items.findIndex(i => i.id === editingId);
+    if(idx > -1){
+      items[idx] = { ...items[idx], job, note, status, location, photo: currentPhoto, updatedAt: Date.now() };
+    }
+    editingId = null;
+  } else {
+    items.push({
+      id: 'item_' + Date.now() + '_' + Math.floor(Math.random()*1000),
+      job, note, status, location, photo: currentPhoto,
+      updatedAt: Date.now()
+    });
+  }
+  await saveItems();
+  clearForm();
+  renderBoard();
+  renderList();
+}
+
+function editItem(id){
+  const it = items.find(i => i.id === id);
+  if(!it) return;
+  document.getElementById('in-job').value = it.job;
+  document.getElementById('in-note').value = it.note || '';
+  document.getElementById('in-status').value = it.status;
+  document.getElementById('in-location').value = it.location;
+  currentPhoto = it.photo || null;
+  const preview = document.getElementById('photo-preview');
+  if(currentPhoto){
+    preview.src = currentPhoto;
+    preview.style.display = 'block';
+    document.getElementById('photo-remove-btn').classList.remove('hidden');
+  } else {
+    preview.style.display = 'none';
+    document.getElementById('photo-remove-btn').classList.add('hidden');
+  }
+  editingId = id;
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+async function removeItem(id){
+  items = items.filter(i => i.id !== id);
+  await saveItems();
+  renderBoard();
+  renderList();
+}
+
+function clearForm(){
+  document.getElementById('in-job').value = '';
+  document.getElementById('in-note').value = '';
+  document.getElementById('in-status').value = 'queued';
+  document.getElementById('in-location').value = '';
+  clearPhoto();
+}
+
+function showUpdate(){
+  document.getElementById('board-view').classList.add('hidden');
+  document.getElementById('update-view').classList.remove('hidden');
+}
+function showBoard(){
+  document.getElementById('update-view').classList.add('hidden');
+  document.getElementById('board-view').classList.remove('hidden');
+  editingId = null;
+  clearForm();
+  loadItems();
+}
+
+loadItems();
+setInterval(loadItems, 8000);
+</script>
+
+</body>
+</html>
